@@ -123,17 +123,29 @@ function parseContent($content) {
                            <div class="post-timeline-content">${2}</div>
                          </div>';
   $content = preg_replace($patt_timeline_item, $text_timeline_item, $content);
-  if (Helper::options()->isImageRewrite && in_array('open', Helper::options()->isImageRewrite)) {
-    $patt_img = '/<img(.*?)src="\.(.*?)"(.*?)>/s';
-    $imageURL = Helper::options()->imageRewriteUrl;
-    $text_image = '<img${1}src="'.$imageURL.'${2}"${3} loading="lazy">';
-    $content = preg_replace($patt_img, $text_image, $content);
-  } else {
-    $patt_img = '/<img(.*?)>/s';
-    $text_image = '<img ${1} loading="lazy">';
-    $content = preg_replace($patt_img, $text_image, $content);
-  }
-  echo $content;
+  $options = Helper::options();
+  $rewrite = in_array('open', (array) $options->isImageRewrite, true);
+  echo cuckooPostImages($content, $rewrite ? (string) $options->imageRewriteUrl : '');
+}
+
+// 图片覆写与懒加载相互独立，保留作者指定的 loading 和自闭合写法。
+function cuckooPostImages($content, $baseUrl = '') {
+  $baseUrl = htmlspecialchars(rtrim($baseUrl, '/'), ENT_QUOTES, 'UTF-8');
+  return preg_replace_callback(
+    '~(?:<!--.*?-->|<(script|style|textarea)\b[^>]*>.*?</\1\s*>)(*SKIP)(*F)|<img(?=[\s/>])(?:[^>"\']++|"[^"]*"|\'[^\']*\')*>~is',
+    function ($match) use ($baseUrl) {
+      $tag = $match[0];
+      // 跳过引号中的文字，避免把 alt、data-src 等误识别为图片属性。
+      $skip = '"[^"]*"(*SKIP)(*F)|\'[^\']*\'(*SKIP)(*F)|';
+      if ($baseUrl !== '') {
+        $tag = preg_replace_callback('~'.$skip.'(\s+src\s*=\s*["\'])\.(?=/)~i',
+          function ($attr) use ($baseUrl) { return $attr[1].$baseUrl; }, $tag, 1);
+      }
+      if (!preg_match('~'.$skip.'\sloading(?=[\s=/>])~i', $tag)) {
+        $tag = preg_replace('~(\s*/?>)$~', ' loading="lazy"$1', $tag);
+      }
+      return $tag;
+    }, $content);
 }
 
 /* 表情包解析  感谢ohmyga */
